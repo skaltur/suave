@@ -3,12 +3,19 @@ extends Node3D
 const PlayerScript = preload("res://scripts/player.gd")
 const CollectibleScript = preload("res://scripts/collectible.gd")
 const BeachFanScript = preload("res://scripts/beach_fan.gd")
+const SandStepSound = preload("res://assets/audio/sand_step.wav")
+const MeleeSwooshSound = preload("res://assets/audio/melee_swoosh.wav")
+const ImpactSound = preload("res://assets/audio/impact.wav")
+const PickupSound = preload("res://assets/audio/pickup_chime.wav")
+const DropSound = preload("res://assets/audio/drop_clack.wav")
 
 const PICKUP_COUNT := 3
 const BEACH_FAN_HEALTH := 3
 const CAMERA_ZOOM_STEP := 1.5
 const CAMERA_ZOOM_MIN := 9.0
 const CAMERA_ZOOM_MAX := 34.0
+const CAMERA_DEFAULT_SIZE := 21.0
+const CAMERA_OFFSET := Vector3(11.0, 15.0, 11.0)
 const STARTING_HEALTH := 10
 const MELEE_RANGE := 2.35
 const MELEE_COOLDOWN := 0.38
@@ -30,6 +37,7 @@ var pause_overlay: Control
 var gameplay_camera: Camera3D
 var player: CharacterBody3D
 var beach_fan: CharacterBody3D
+var camera_focus := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -47,6 +55,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	_update_camera_focus(delta)
 	_update_world_health_bars()
 
 
@@ -78,9 +87,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _melee_attack() -> void:
 	if run_over or attack_cooldown > 0.0 or not is_instance_valid(beach_fan):
 		return
+	attack_cooldown = MELEE_COOLDOWN
+	player.look_at(beach_fan.global_position, Vector3.UP)
+	player.call("play_melee_attack")
 	if player.global_position.distance_to(beach_fan.global_position) > MELEE_RANGE:
 		return
-	attack_cooldown = MELEE_COOLDOWN
 	beach_fan_health = maxi(0, beach_fan_health - 1)
 	_update_fan_health()
 	beach_fan.call("take_hit", 1)
@@ -89,9 +100,11 @@ func _melee_attack() -> void:
 func _on_fan_attack_landed() -> void:
 	if run_over:
 		return
+	player.call("play_hurt")
 	player_health = maxi(0, player_health - 1)
 	if collected_count > 0:
 		collected_count -= 1
+		player.call("play_drop")
 		var away_from_fan := player.global_position - beach_fan.global_position
 		away_from_fan.y = 0.0
 		if away_from_fan.length_squared() > 0.0:
@@ -120,6 +133,16 @@ func _zoom_camera(amount: float) -> void:
 	if gameplay_camera == null:
 		return
 	gameplay_camera.size = clampf(gameplay_camera.size + amount, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX)
+
+
+func _update_camera_focus(delta: float) -> void:
+	if gameplay_camera == null or not is_instance_valid(player):
+		return
+	var zoom_amount := clampf((CAMERA_DEFAULT_SIZE - gameplay_camera.size) / (CAMERA_DEFAULT_SIZE - CAMERA_ZOOM_MIN), 0.0, 1.0)
+	var desired_focus := player.global_position * zoom_amount
+	camera_focus = camera_focus.lerp(desired_focus, minf(delta * 7.0, 1.0))
+	gameplay_camera.global_position = camera_focus + CAMERA_OFFSET
+	gameplay_camera.look_at(camera_focus, Vector3.UP)
 
 
 func _install_input_actions() -> void:
@@ -161,8 +184,8 @@ func _build_environment() -> void:
 	gameplay_camera = Camera3D.new()
 	gameplay_camera.name = "PrototypeCamera"
 	gameplay_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	gameplay_camera.size = 21.0
-	gameplay_camera.position = Vector3(11.0, 15.0, 11.0)
+	gameplay_camera.size = CAMERA_DEFAULT_SIZE
+	gameplay_camera.position = CAMERA_OFFSET
 	add_child(gameplay_camera)
 	gameplay_camera.look_at(Vector3.ZERO, Vector3.UP)
 	gameplay_camera.current = true
@@ -198,7 +221,6 @@ func _build_player() -> void:
 	player.set_script(PlayerScript)
 	player.position = Vector3(0.0, 0.0, 5.0)
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(player)
 
 	var collision := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -211,10 +233,10 @@ func _build_player() -> void:
 	var body := MeshInstance3D.new()
 	var body_mesh := CapsuleMesh.new()
 	body_mesh.radius = 0.42
-	body_mesh.height = 1.5
+	body_mesh.height = 1.15
 	body.mesh = body_mesh
 	body.material_override = _material(Color("3b718b"))
-	body.position.y = 0.75
+	body.position.y = 1.08
 	player.add_child(body)
 
 	var head := MeshInstance3D.new()
@@ -231,8 +253,54 @@ func _build_player() -> void:
 	nose_mesh.size = Vector3(0.18, 0.16, 0.3)
 	nose.mesh = nose_mesh
 	nose.material_override = _material(Color("f3df93"))
-	nose.position = Vector3(0.0, 1.0, -0.42)
+	nose.position = Vector3(0.0, 1.68, -0.28)
 	player.add_child(nose)
+
+	_add_capsule_limb(player, "LeftArmPivot", Vector3(-0.46, 1.35, 0.0), 0.13, 0.76, _material(Color("3b718b")))
+	_add_capsule_limb(player, "RightArmPivot", Vector3(0.46, 1.35, 0.0), 0.13, 0.76, _material(Color("3b718b")))
+	_add_capsule_limb(player, "LeftLegPivot", Vector3(-0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("514638")))
+	_add_capsule_limb(player, "RightLegPivot", Vector3(0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("514638")))
+
+	var footsteps := AudioStreamPlayer3D.new()
+	footsteps.name = "FootstepSound"
+	footsteps.stream = SandStepSound
+	footsteps.volume_db = -2.0
+	footsteps.unit_size = 24.0
+	footsteps.max_distance = 80.0
+	player.add_child(footsteps)
+
+	var melee_sound := AudioStreamPlayer3D.new()
+	melee_sound.name = "MeleeSound"
+	melee_sound.stream = MeleeSwooshSound
+	melee_sound.volume_db = -9.0
+	melee_sound.unit_size = 24.0
+	melee_sound.max_distance = 80.0
+	player.add_child(melee_sound)
+
+	var player_hit_sound := AudioStreamPlayer3D.new()
+	player_hit_sound.name = "HitSound"
+	player_hit_sound.stream = ImpactSound
+	player_hit_sound.volume_db = -8.0
+	player_hit_sound.unit_size = 24.0
+	player_hit_sound.max_distance = 80.0
+	player.add_child(player_hit_sound)
+
+	var pickup_sound := AudioStreamPlayer3D.new()
+	pickup_sound.name = "PickupSound"
+	pickup_sound.stream = PickupSound
+	pickup_sound.volume_db = -5.0
+	pickup_sound.unit_size = 24.0
+	pickup_sound.max_distance = 80.0
+	player.add_child(pickup_sound)
+
+	var drop_sound := AudioStreamPlayer3D.new()
+	drop_sound.name = "DropSound"
+	drop_sound.stream = DropSound
+	drop_sound.volume_db = -3.0
+	drop_sound.unit_size = 24.0
+	drop_sound.max_distance = 80.0
+	player.add_child(drop_sound)
+	add_child(player)
 
 
 func _build_obstacle() -> void:
@@ -249,7 +317,6 @@ func _build_beach_fan() -> void:
 	beach_fan.set("target", player)
 	beach_fan.connect("attack_landed", Callable(self, "_on_fan_attack_landed"))
 	beach_fan.connect("defeated", Callable(self, "_on_fan_defeated"))
-	add_child(beach_fan)
 
 	var collision := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -262,10 +329,10 @@ func _build_beach_fan() -> void:
 	var body := MeshInstance3D.new()
 	var body_mesh := CapsuleMesh.new()
 	body_mesh.radius = 0.42
-	body_mesh.height = 1.5
+	body_mesh.height = 1.15
 	body.mesh = body_mesh
 	body.material_override = _material(Color("a84d79"))
-	body.position.y = 0.75
+	body.position.y = 1.08
 	beach_fan.add_child(body)
 
 	var head := MeshInstance3D.new()
@@ -286,6 +353,44 @@ func _build_beach_fan() -> void:
 	cap.material_override = _material(Color("533b76"))
 	cap.position = Vector3(0.0, 1.99, 0.0)
 	beach_fan.add_child(cap)
+
+	_add_capsule_limb(beach_fan, "LeftArmPivot", Vector3(-0.46, 1.35, 0.0), 0.13, 0.76, _material(Color("a84d79")))
+	_add_capsule_limb(beach_fan, "RightArmPivot", Vector3(0.46, 1.35, 0.0), 0.13, 0.76, _material(Color("a84d79")))
+	_add_capsule_limb(beach_fan, "LeftLegPivot", Vector3(-0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("392e45")))
+	_add_capsule_limb(beach_fan, "RightLegPivot", Vector3(0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("392e45")))
+
+	var fan_attack_sound := AudioStreamPlayer3D.new()
+	fan_attack_sound.name = "AttackSound"
+	fan_attack_sound.stream = MeleeSwooshSound
+	fan_attack_sound.volume_db = -11.0
+	fan_attack_sound.unit_size = 24.0
+	fan_attack_sound.max_distance = 80.0
+	beach_fan.add_child(fan_attack_sound)
+
+	var fan_hit_sound := AudioStreamPlayer3D.new()
+	fan_hit_sound.name = "HitSound"
+	fan_hit_sound.stream = ImpactSound
+	fan_hit_sound.volume_db = -8.0
+	fan_hit_sound.unit_size = 24.0
+	fan_hit_sound.max_distance = 80.0
+	beach_fan.add_child(fan_hit_sound)
+	add_child(beach_fan)
+
+
+func _add_capsule_limb(parent: Node3D, limb_name: String, pivot_position: Vector3, radius: float, height: float, material: Material) -> void:
+	var pivot := Node3D.new()
+	pivot.name = limb_name
+	pivot.position = pivot_position
+	parent.add_child(pivot)
+
+	var mesh_instance := MeshInstance3D.new()
+	var capsule_mesh := CapsuleMesh.new()
+	capsule_mesh.radius = radius
+	capsule_mesh.height = height
+	mesh_instance.mesh = capsule_mesh
+	mesh_instance.material_override = material
+	mesh_instance.position.y = -height * 0.36
+	pivot.add_child(mesh_instance)
 
 
 func _build_collectibles() -> void:
@@ -437,6 +542,7 @@ func _resume_game() -> void:
 
 func _on_piece_collected() -> void:
 	collected_count += 1
+	player.call("play_pickup")
 	_update_counter()
 	if collected_count == PICKUP_COUNT:
 		message_label.text = "Beach test complete! The boss encounter comes next."

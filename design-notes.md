@@ -18,6 +18,17 @@ PROTOTYPE FEEDBACK
 
 * Little Fan should be defeated in 2-3 melee hits. The current prototype target is 3 hits.
 * Show a compact HP bar above each character so the player can read health during combat.
+* Use visible arms and legs to make player and enemy attack motions readable; the prototype now uses simple articulated placeholder limbs.
+* Add light, cartoony placeholder sound effects for footsteps, attacks, and hits; tune or replace them as the gameplay settles.
+* Add sound effects for collecting vibecodes and for vibecodes dropped when the player is hit. Make footsteps clearly audible.
+* Mouse-wheel zoom should move the camera focus toward the player as it zooms in.
+
+
+FUTURE STATUS EFFECTS
+
+---------------------
+
+* Add a status-effect system for buffs and debuffs later. Remember the first proposed debuff: a sudden attractive woman appears and briefly distracts the player, dazing them for about 2 seconds. Taking a hit while dazed immediately ends the daze.
 
 
 PAUSE MENU
