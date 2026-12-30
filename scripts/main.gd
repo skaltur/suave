@@ -3,6 +3,8 @@ extends Node3D
 const PlayerScript = preload("res://scripts/player.gd")
 const CollectibleScript = preload("res://scripts/collectible.gd")
 const BeachFanScript = preload("res://scripts/beach_fan.gd")
+const RockProjectileScript = preload("res://scripts/rock_projectile.gd")
+const BruiseIconScript = preload("res://scripts/bruise_icon.gd")
 const SandStepSound = preload("res://assets/audio/sand_step.wav")
 const MeleeSwooshSound = preload("res://assets/audio/melee_swoosh.wav")
 const ImpactSound = preload("res://assets/audio/impact.wav")
@@ -12,27 +14,51 @@ const DropSound = preload("res://assets/audio/drop_clack.wav")
 const PICKUP_COUNT := 3
 const BEACH_FAN_HEALTH := 3
 const CAMERA_ZOOM_STEP := 1.5
-const CAMERA_ZOOM_MIN := 9.0
+const CAMERA_ZOOM_MIN := 8.0
 const CAMERA_ZOOM_MAX := 34.0
-const CAMERA_DEFAULT_SIZE := 21.0
+const CAMERA_DEFAULT_SIZE := 18.0
 const CAMERA_OFFSET := Vector3(11.0, 15.0, 11.0)
 const VIBECODE_DROPS_PER_HIT := 2.0 / 3.0
 const STARTING_HEALTH := 10
-const MELEE_RANGE := 2.35
 const MELEE_COOLDOWN := 0.38
+const ROCK_CHARGE_TIME := 1.0
+const ROCK_NORMAL_DAMAGE := 1.0
+const ROCK_SPECIAL_DAMAGE := 2.0
+const ROCK_RANGE := 8.0
+const WEAPON_DATA := {
+	"bare_hands": {"name": "Bare Hands", "slot": 1, "kind": "melee", "normal_damage": 1.0, "normal_cooldown": 0.42, "normal_range": 2.4, "special_damage": 2.0, "special_cooldown": 1.0, "special_range": 2.5},
+	"flipflop": {"name": "Flipflop", "slot": 1, "kind": "melee", "normal_damage": 1.0, "normal_cooldown": 0.28, "normal_range": 1.9, "special_damage": 1.0, "special_cooldown": 0.65, "special_range": 1.9},
+	"small_rock": {"name": "Small Rock", "slot": 2, "kind": "ranged", "normal_damage": ROCK_NORMAL_DAMAGE, "normal_cooldown": 0.32, "normal_range": ROCK_RANGE, "special_damage": ROCK_SPECIAL_DAMAGE, "special_cooldown": 1.5, "special_range": ROCK_RANGE},
+}
 
 var collected_count := 0
 var hit_drop_progress := 0.0
 var player_health := STARTING_HEALTH
-var beach_fan_health := BEACH_FAN_HEALTH
+var beach_fan_health: float = BEACH_FAN_HEALTH
 var collectible_serial := 0
 var attack_cooldown := 0.0
+var primary_weapon_id := "bare_hands"
+var secondary_weapon_id := ""
+var selected_weapon_slot := 1
+var inventory: Array[String] = []
+var charging_rock_special := false
+var rock_charge_left := 0.0
 var run_over := false
 var is_paused := false
 var counter_label: Label
 var health_label: Label
 var fan_health_label: Label
 var message_label: Label
+var weapon_label: Label
+var inventory_label: Label
+var hud_layer: CanvasLayer
+var held_flipflop: Node3D
+var held_rock: Node3D
+var popup_serial := 0
+var wound_indicator: PanelContainer
+var wound_timer_label: Label
+var displayed_player_health := float(STARTING_HEALTH)
+var displayed_fan_health := float(BEACH_FAN_HEALTH)
 var player_health_bar: ProgressBar
 var fan_health_bar: ProgressBar
 var pause_overlay: Control
@@ -52,13 +78,21 @@ func _ready() -> void:
 	_build_obstacle()
 	_build_beach_fan()
 	_build_collectibles()
+	_build_weapon_pickups()
 	_build_hud()
 
 
 func _process(delta: float) -> void:
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	if charging_rock_special and not is_paused:
+		rock_charge_left -= delta
+		if rock_charge_left <= 0.0:
+			charging_rock_special = false
+			_fire_rock(ROCK_SPECIAL_DAMAGE)
+	_update_weapon_hud()
 	_update_camera_focus(delta)
-	_update_world_health_bars()
+	_update_world_health_bars(delta)
+	_update_wound_indicator()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -73,6 +107,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and run_over:
 		get_tree().reload_current_scene()
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_1:
+			_select_weapon_slot(1)
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_2:
+			_select_weapon_slot(2)
+			get_viewport().set_input_as_handled()
+			return
 
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -82,21 +125,237 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom_camera(CAMERA_ZOOM_STEP)
 			get_viewport().set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			_melee_attack()
+			_normal_attack()
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_special_attack()
 			get_viewport().set_input_as_handled()
 
 
-func _melee_attack() -> void:
-	if run_over or attack_cooldown > 0.0 or not is_instance_valid(beach_fan):
+func _normal_attack() -> void:
+	_attack_with_selected_weapon(false)
+
+
+func _special_attack() -> void:
+	if selected_weapon_slot == 2 and secondary_weapon_id == "small_rock":
+		if not charging_rock_special and attack_cooldown <= 0.0:
+			charging_rock_special = true
+			rock_charge_left = ROCK_CHARGE_TIME
+			message_label.text = "Charging the aimed rock throw. It fires after 1 second."
 		return
-	attack_cooldown = MELEE_COOLDOWN
-	player.look_at(beach_fan.global_position, Vector3.UP)
+	_attack_with_selected_weapon(true)
+
+
+func _attack_with_selected_weapon(special: bool) -> void:
+	if run_over or attack_cooldown > 0.0 or charging_rock_special:
+		return
+	var weapon_id := primary_weapon_id if selected_weapon_slot == 1 else secondary_weapon_id
+	if weapon_id.is_empty():
+		message_label.text = "No weapon equipped in slot %d." % selected_weapon_slot
+		return
+	var weapon: Dictionary = WEAPON_DATA[weapon_id]
+	if weapon["kind"] == "ranged":
+		_fire_rock(float(weapon["special_damage"] if special else weapon["normal_damage"]))
+		return
+	var target_point := _get_mouse_aim_point()
+	var facing_point := Vector3(target_point.x, player.global_position.y, target_point.z)
+	if player.global_position.distance_squared_to(facing_point) > 0.01:
+		player.look_at(facing_point, Vector3.UP)
 	player.call("play_melee_attack")
-	if player.global_position.distance_to(beach_fan.global_position) > MELEE_RANGE:
+	attack_cooldown = float(weapon["special_cooldown"] if special else weapon["normal_cooldown"])
+	if not is_instance_valid(beach_fan):
 		return
-	beach_fan_health = maxi(0, beach_fan_health - 1)
+	var to_fan := beach_fan.global_position - player.global_position
+	to_fan.y = 0.0
+	var aim_direction := facing_point - player.global_position
+	aim_direction.y = 0.0
+	if to_fan.length() > float(weapon["special_range"] if special else weapon["normal_range"]):
+		return
+	if aim_direction.length_squared() == 0.0 or aim_direction.normalized().dot(to_fan.normalized()) < 0.72:
+		return
+	var applies_wound := special and weapon_id == "flipflop"
+	var actual_damage := float(beach_fan.call("take_hit", float(weapon["special_damage"] if special else weapon["normal_damage"]), applies_wound))
+	_sync_fan_health()
 	_update_fan_health()
-	beach_fan.call("take_hit", 1)
+	if applies_wound and beach_fan_health > 0.0:
+		message_label.text = "The fan is wounded: it takes 10% more damage for 4 seconds."
+	_spawn_combat_number(beach_fan, actual_damage, false)
+
+
+func _fire_rock(damage: float) -> void:
+	if run_over or attack_cooldown > 0.0:
+		return
+	attack_cooldown = 0.32 if damage <= ROCK_NORMAL_DAMAGE else 1.5
+	var aim_point := _get_mouse_aim_point()
+	var shot_origin := player.global_position + Vector3.UP * 0.75
+	var shot_target := Vector3(aim_point.x, shot_origin.y, aim_point.z)
+	var direction := shot_target - shot_origin
+	if direction.length_squared() < 0.01:
+		return
+	direction = direction.normalized()
+	player.look_at(Vector3(shot_target.x, player.global_position.y, shot_target.z), Vector3.UP)
+	player.call("play_melee_attack")
+	var projectile := Area3D.new()
+	projectile.name = "ThrownRock"
+	projectile.set_script(RockProjectileScript)
+	projectile.set("direction", direction)
+	projectile.set("speed", 15.0)
+	projectile.set("max_distance", ROCK_RANGE)
+	projectile.collision_layer = 2
+	projectile.collision_mask = 1
+	projectile.global_position = shot_origin + direction * 0.75
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 0.2
+	collision.shape = shape
+	projectile.add_child(collision)
+	var rock_mesh := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.2
+	sphere.height = 0.4
+	rock_mesh.mesh = sphere
+	rock_mesh.material_override = _material(Color("696967"))
+	projectile.add_child(rock_mesh)
+	projectile.hit_target.connect(_on_projectile_hit.bind(damage))
+	add_child(projectile)
+	message_label.text = "Charged rock thrown!" if damage > ROCK_NORMAL_DAMAGE else "Rock thrown!"
+
+
+func _on_projectile_hit(target: Node3D, damage: float) -> void:
+	if target == beach_fan and is_instance_valid(beach_fan):
+		var actual_damage := float(beach_fan.call("take_hit", damage, false))
+		_sync_fan_health()
+		_update_fan_health()
+		_spawn_combat_number(beach_fan, actual_damage, false)
+
+
+func _sync_fan_health() -> void:
+	if is_instance_valid(beach_fan):
+		beach_fan_health = float(beach_fan.get("health"))
+	else:
+		beach_fan_health = 0.0
+
+
+func _get_mouse_aim_point() -> Vector3:
+	var mouse_position := get_viewport().get_mouse_position()
+	var ray_origin := gameplay_camera.project_ray_origin(mouse_position)
+	var ray_direction := gameplay_camera.project_ray_normal(mouse_position)
+	var intersection: Variant = Plane(Vector3.UP, 0.0).intersects_ray(ray_origin, ray_direction)
+	if intersection is Vector3:
+		return intersection
+	return player.global_position + Vector3.FORWARD * 5.0
+
+
+func _select_weapon_slot(slot: int) -> void:
+	selected_weapon_slot = slot
+	_update_weapon_hud()
+
+
+func _update_weapon_hud() -> void:
+	if weapon_label == null or inventory_label == null:
+		return
+	var primary_name := str(WEAPON_DATA[primary_weapon_id]["name"])
+	var secondary_name := "Empty" if secondary_weapon_id.is_empty() else str(WEAPON_DATA[secondary_weapon_id]["name"])
+	var charge_text := "  |  Charging: %.1fs" % maxf(0.0, ROCK_CHARGE_TIME - rock_charge_left) if charging_rock_special else ""
+	weapon_label.text = "[1] Primary: %s    [2] Secondary: %s%s" % [primary_name, secondary_name, charge_text]
+	weapon_label.text += "  |  Selected: %s" % (primary_name if selected_weapon_slot == 1 else secondary_name)
+	var inventory_names := PackedStringArray()
+	for inventory_weapon_id in inventory:
+		inventory_names.append(str(WEAPON_DATA[inventory_weapon_id]["name"]))
+	var inventory_text := ", ".join(inventory_names) if not inventory_names.is_empty() else "empty"
+	inventory_label.text = "Inventory: %s" % inventory_text
+	_update_held_weapon_visual()
+
+
+func _update_held_weapon_visual() -> void:
+	if held_flipflop != null:
+		held_flipflop.visible = selected_weapon_slot == 1 and primary_weapon_id == "flipflop"
+	if held_rock != null:
+		held_rock.visible = selected_weapon_slot == 2 and secondary_weapon_id == "small_rock"
+
+
+func _spawn_combat_number(target: Node3D, amount: float, is_healing: bool) -> void:
+	if hud_layer == null or not is_instance_valid(target):
+		return
+	var popup := Label.new()
+	popup.name = "CombatNumber%d" % popup_serial
+	popup_serial += 1
+	var amount_text := str(int(round(amount))) if is_equal_approx(amount, round(amount)) else "%.1f" % amount
+	popup.text = "+%s" % amount_text if is_healing else "-%s" % amount_text
+	popup.add_theme_font_size_override("font_size", 26)
+	popup.add_theme_color_override("font_color", Color("77ed8a") if is_healing else Color("fff0b2"))
+	popup.add_theme_color_override("font_shadow_color", Color("352b2b"))
+	popup.add_theme_constant_override("shadow_offset_x", 2)
+	popup.add_theme_constant_override("shadow_offset_y", 2)
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.z_index = 20
+	hud_layer.add_child(popup)
+	var stack_offset := Vector2(float((popup_serial % 3) - 1) * 16.0, -float(popup_serial % 2) * 10.0)
+	popup.position = gameplay_camera.unproject_position(target.global_position + Vector3.UP * 3.0) + stack_offset
+	var tween := popup.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(popup, "position", popup.position + Vector2(0.0, -42.0), 0.85).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(popup, "modulate:a", 0.0, 0.85).set_delay(0.12)
+	tween.tween_property(popup, "scale", Vector2(1.18, 1.18), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(Callable(popup, "queue_free")).set_delay(0.86)
+
+
+func _on_weapon_pickup_body_entered(body: Node3D, weapon_id: String, pickup: Area3D) -> void:
+	if body != player:
+		return
+	var weapon: Dictionary = WEAPON_DATA[weapon_id]
+	var slot := int(weapon["slot"])
+	if slot == 1 and primary_weapon_id == "bare_hands":
+		primary_weapon_id = weapon_id
+		selected_weapon_slot = 1
+		message_label.text = "%s equipped as your primary weapon." % weapon["name"]
+	elif slot == 2 and secondary_weapon_id.is_empty():
+		secondary_weapon_id = weapon_id
+		selected_weapon_slot = 2
+		message_label.text = "%s equipped as your secondary weapon." % weapon["name"]
+	else:
+		inventory.append(weapon_id)
+		message_label.text = "%s stored in your inventory." % weapon["name"]
+	pickup.queue_free()
+	player.call("play_pickup")
+	_update_weapon_hud()
+
+
+func _spawn_weapon_pickup(weapon_id: String, location: Vector3) -> void:
+	var pickup := Area3D.new()
+	pickup.name = "%sPickup" % weapon_id
+	pickup.position = location + Vector3.UP * 0.38
+	pickup.collision_layer = 0
+	pickup.collision_mask = 1
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 0.7
+	collision.shape = shape
+	pickup.add_child(collision)
+	if weapon_id == "flipflop":
+		var sole := MeshInstance3D.new()
+		var sole_mesh := BoxMesh.new()
+		sole_mesh.size = Vector3(0.36, 0.08, 0.72)
+		sole.mesh = sole_mesh
+		sole.material_override = _material(Color("e5a65f"))
+		pickup.add_child(sole)
+		var strap := MeshInstance3D.new()
+		var strap_mesh := BoxMesh.new()
+		strap_mesh.size = Vector3(0.3, 0.07, 0.08)
+		strap.mesh = strap_mesh
+		strap.position = Vector3(0.0, 0.08, -0.13)
+		strap.material_override = _material(Color("513d37"))
+		pickup.add_child(strap)
+	else:
+		var rock := MeshInstance3D.new()
+		var rock_mesh := SphereMesh.new()
+		rock_mesh.radius = 0.3
+		rock_mesh.height = 0.55
+		rock.mesh = rock_mesh
+		rock.material_override = _material(Color("696967"))
+		pickup.add_child(rock)
+	pickup.body_entered.connect(_on_weapon_pickup_body_entered.bind(weapon_id, pickup))
+	add_child(pickup)
 
 
 func _on_fan_attack_landed() -> void:
@@ -104,6 +363,7 @@ func _on_fan_attack_landed() -> void:
 		return
 	player.call("play_hurt")
 	player_health = maxi(0, player_health - 1)
+	_spawn_combat_number(player, 1.0, false)
 	var dropped_piece := false
 	if collected_count > 0:
 		hit_drop_progress += VIBECODE_DROPS_PER_HIT
@@ -270,6 +530,7 @@ func _build_player() -> void:
 	_add_capsule_limb(player, "RightArmPivot", Vector3(0.46, 1.35, 0.0), 0.13, 0.76, _material(Color("3b718b")))
 	_add_capsule_limb(player, "LeftLegPivot", Vector3(-0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("514638")))
 	_add_capsule_limb(player, "RightLegPivot", Vector3(0.23, 0.72, 0.0), 0.15, 0.76, _material(Color("514638")))
+	_build_held_weapon_models()
 
 	var footsteps := AudioStreamPlayer3D.new()
 	footsteps.name = "FootstepSound"
@@ -313,6 +574,42 @@ func _build_player() -> void:
 	add_child(player)
 
 
+func _build_held_weapon_models() -> void:
+	var right_arm := player.get_node("RightArmPivot") as Node3D
+	held_flipflop = Node3D.new()
+	held_flipflop.name = "HeldFlipflop"
+	held_flipflop.position = Vector3(0.0, -0.62, -0.04)
+	held_flipflop.visible = false
+	right_arm.add_child(held_flipflop)
+	var sole := MeshInstance3D.new()
+	var sole_mesh := BoxMesh.new()
+	sole_mesh.size = Vector3(0.18, 0.06, 0.5)
+	sole.mesh = sole_mesh
+	sole.rotation_degrees.x = 90.0
+	sole.material_override = _material(Color("e5a65f"))
+	held_flipflop.add_child(sole)
+	var strap := MeshInstance3D.new()
+	var strap_mesh := BoxMesh.new()
+	strap_mesh.size = Vector3(0.22, 0.08, 0.07)
+	strap.mesh = strap_mesh
+	strap.position.y = 0.08
+	strap.material_override = _material(Color("513d37"))
+	held_flipflop.add_child(strap)
+
+	held_rock = Node3D.new()
+	held_rock.name = "HeldSmallRock"
+	held_rock.position = Vector3(0.0, -0.62, -0.04)
+	held_rock.visible = false
+	right_arm.add_child(held_rock)
+	var rock_mesh := MeshInstance3D.new()
+	var rock_sphere := SphereMesh.new()
+	rock_sphere.radius = 0.18
+	rock_sphere.height = 0.34
+	rock_mesh.mesh = rock_sphere
+	rock_mesh.material_override = _material(Color("696967"))
+	held_rock.add_child(rock_mesh)
+
+
 func _build_obstacle() -> void:
 	# A chunky beach cooler gives the player something solid to walk around.
 	_add_box_body("BeachCooler", Vector3(2.6, 0.55, 2.0), Vector3(1.5, 1.1, 1.2), _material(Color("df7654")))
@@ -337,6 +634,7 @@ func _build_beach_fan() -> void:
 	beach_fan.add_child(collision)
 
 	var body := MeshInstance3D.new()
+	body.name = "Body"
 	var body_mesh := CapsuleMesh.new()
 	body_mesh.radius = 0.42
 	body_mesh.height = 1.15
@@ -413,6 +711,11 @@ func _build_collectibles() -> void:
 		_spawn_collectible(locations[index])
 
 
+func _build_weapon_pickups() -> void:
+	_spawn_weapon_pickup("flipflop", Vector3(-5.0, 0.0, 5.5))
+	_spawn_weapon_pickup("small_rock", Vector3(5.0, 0.0, 4.0))
+
+
 func _spawn_collectible(location: Vector3) -> void:
 	collectible_serial += 1
 	var pickup := Area3D.new()
@@ -440,8 +743,8 @@ func _spawn_collectible(location: Vector3) -> void:
 
 
 func _build_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
+	hud_layer = CanvasLayer.new()
+	add_child(hud_layer)
 
 	var panel := PanelContainer.new()
 	panel.position = Vector2(22.0, 20.0)
@@ -451,7 +754,7 @@ func _build_hud() -> void:
 	panel_style.set_border_width_all(2)
 	panel_style.set_corner_radius_all(8)
 	panel.add_theme_stylebox_override("panel", panel_style)
-	layer.add_child(panel)
+	hud_layer.add_child(panel)
 
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4)
@@ -459,33 +762,45 @@ func _build_hud() -> void:
 
 	counter_label = Label.new()
 	counter_label.add_theme_color_override("font_color", Color("30271e"))
-	counter_label.add_theme_font_size_override("font_size", 22)
+	counter_label.add_theme_font_size_override("font_size", 26)
 	stack.add_child(counter_label)
 
 	health_label = Label.new()
 	health_label.add_theme_color_override("font_color", Color("8d342d"))
-	health_label.add_theme_font_size_override("font_size", 19)
+	health_label.add_theme_font_size_override("font_size", 23)
 	stack.add_child(health_label)
 
 	fan_health_label = Label.new()
 	fan_health_label.add_theme_color_override("font_color", Color("56345e"))
-	fan_health_label.add_theme_font_size_override("font_size", 18)
+	fan_health_label.add_theme_font_size_override("font_size", 22)
 	stack.add_child(fan_health_label)
 
+	weapon_label = Label.new()
+	weapon_label.add_theme_color_override("font_color", Color("30271e"))
+	weapon_label.add_theme_font_size_override("font_size", 20)
+	stack.add_child(weapon_label)
+
+	inventory_label = Label.new()
+	inventory_label.add_theme_color_override("font_color", Color("403426"))
+	inventory_label.add_theme_font_size_override("font_size", 18)
+	stack.add_child(inventory_label)
+
 	message_label = Label.new()
-	message_label.text = "WASD: move   •   Left click: melee   •   Mouse wheel: zoom   •   Pick up fragments"
+	message_label.text = "WASD: move   •   1/2: weapon   •   Left click: normal   •   Right click: special"
 	message_label.add_theme_color_override("font_color", Color("403426"))
-	message_label.add_theme_font_size_override("font_size", 15)
+	message_label.add_theme_font_size_override("font_size", 18)
 	stack.add_child(message_label)
 
 	player_health_bar = _make_world_health_bar(Color("66c86f"))
-	layer.add_child(player_health_bar)
+	hud_layer.add_child(player_health_bar)
 	fan_health_bar = _make_world_health_bar(Color("e66a68"))
-	layer.add_child(fan_health_bar)
-	_build_pause_menu(layer)
+	hud_layer.add_child(fan_health_bar)
+	_build_wound_indicator()
+	_build_pause_menu(hud_layer)
 	_update_counter()
 	_update_health()
 	_update_fan_health()
+	_update_weapon_hud()
 
 
 func _build_pause_menu(layer: CanvasLayer) -> void:
@@ -567,18 +882,16 @@ func _update_health() -> void:
 
 
 func _update_fan_health() -> void:
-	if beach_fan_health == 0:
+	if beach_fan_health <= 0.0:
 		fan_health_label.text = "Little fan: defeated"
 	else:
-		fan_health_label.text = "Little fan: %d / %d" % [beach_fan_health, BEACH_FAN_HEALTH]
-	if fan_health_bar != null:
-		fan_health_bar.value = beach_fan_health
+		fan_health_label.text = "Little fan: %d / %d" % [int(ceil(beach_fan_health)), BEACH_FAN_HEALTH]
 
 
 func _make_world_health_bar(fill_color: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(88.0, 11.0)
-	bar.size = Vector2(88.0, 11.0)
+	bar.custom_minimum_size = Vector2(120.0, 20.0)
+	bar.size = Vector2(120.0, 20.0)
 	bar.min_value = 0.0
 	bar.max_value = 100.0
 	bar.show_percentage = false
@@ -593,23 +906,91 @@ func _make_world_health_bar(fill_color: Color) -> ProgressBar:
 	fill.bg_color = fill_color
 	fill.set_corner_radius_all(2)
 	bar.add_theme_stylebox_override("fill", fill)
+	var value_label := Label.new()
+	value_label.name = "ValueLabel"
+	value_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	value_label.add_theme_font_size_override("font_size", 12)
+	value_label.add_theme_color_override("font_color", Color("fffdf4"))
+	value_label.add_theme_color_override("font_shadow_color", Color("1e1a18"))
+	value_label.add_theme_constant_override("shadow_offset_x", 1)
+	value_label.add_theme_constant_override("shadow_offset_y", 1)
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(value_label)
 	return bar
 
 
-func _update_world_health_bars() -> void:
+func _build_wound_indicator() -> void:
+	wound_indicator = PanelContainer.new()
+	wound_indicator.name = "WoundIndicator"
+	wound_indicator.custom_minimum_size = Vector2(72.0, 30.0)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.12, 0.09, 0.17, 0.94)
+	panel_style.border_color = Color("b477b8")
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(8)
+	panel_style.content_margin_left = 4.0
+	panel_style.content_margin_right = 4.0
+	panel_style.content_margin_top = 2.0
+	panel_style.content_margin_bottom = 2.0
+	wound_indicator.add_theme_stylebox_override("panel", panel_style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	wound_indicator.add_child(row)
+	var icon := Control.new()
+	icon.name = "BruiseIcon"
+	icon.custom_minimum_size = Vector2(25.0, 25.0)
+	icon.size = Vector2(25.0, 25.0)
+	icon.set_script(BruiseIconScript)
+	row.add_child(icon)
+	wound_timer_label = Label.new()
+	wound_timer_label.add_theme_font_size_override("font_size", 14)
+	wound_timer_label.add_theme_color_override("font_color", Color("fff4dc"))
+	wound_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wound_timer_label.text = "4.0s"
+	row.add_child(wound_timer_label)
+	hud_layer.add_child(wound_indicator)
+	wound_indicator.visible = false
+
+
+func _update_world_health_bars(delta: float) -> void:
 	if gameplay_camera == null or player_health_bar == null or fan_health_bar == null:
 		return
-	player_health_bar.value = float(player_health) / float(STARTING_HEALTH) * 100.0
+	displayed_player_health = move_toward(displayed_player_health, float(player_health), delta * 18.0)
+	player_health_bar.value = displayed_player_health / float(STARTING_HEALTH) * 100.0
+	var player_value_label := player_health_bar.get_node("ValueLabel") as Label
+	player_value_label.text = "%d / %d" % [player_health, STARTING_HEALTH]
 	var player_bar_point := player.global_position + Vector3.UP * 2.2
 	player_health_bar.visible = not gameplay_camera.is_position_behind(player_bar_point)
-	player_health_bar.position = gameplay_camera.unproject_position(player_bar_point) - Vector2(44.0, 15.0)
+	player_health_bar.position = gameplay_camera.unproject_position(player_bar_point) - Vector2(60.0, 24.0)
 	if is_instance_valid(beach_fan):
-		fan_health_bar.value = float(beach_fan_health) / float(BEACH_FAN_HEALTH) * 100.0
+		displayed_fan_health = move_toward(displayed_fan_health, beach_fan_health, delta * 8.0)
+		fan_health_bar.value = displayed_fan_health / float(BEACH_FAN_HEALTH) * 100.0
+		var fan_value_label := fan_health_bar.get_node("ValueLabel") as Label
+		fan_value_label.text = "%s / %d" % [_format_health_value(beach_fan_health), BEACH_FAN_HEALTH]
 		var fan_bar_point := beach_fan.global_position + Vector3.UP * 2.2
 		fan_health_bar.visible = not gameplay_camera.is_position_behind(fan_bar_point)
-		fan_health_bar.position = gameplay_camera.unproject_position(fan_bar_point) - Vector2(44.0, 15.0)
+		fan_health_bar.position = gameplay_camera.unproject_position(fan_bar_point) - Vector2(60.0, 24.0)
 	else:
 		fan_health_bar.visible = false
+		wound_indicator.visible = false
+
+
+func _update_wound_indicator() -> void:
+	if wound_indicator == null or not is_instance_valid(beach_fan):
+		return
+	var is_wounded := bool(beach_fan.call("is_wounded"))
+	wound_indicator.visible = is_wounded and fan_health_bar.visible
+	if is_wounded:
+		wound_timer_label.text = "%.1fs" % float(beach_fan.get("wound_time_left"))
+		wound_indicator.position = fan_health_bar.position + Vector2(24.0, -34.0)
+
+
+func _format_health_value(value: float) -> String:
+	if is_equal_approx(value, round(value)):
+		return str(int(round(value)))
+	return "%.1f" % value
 
 
 func _add_box_body(node_name: String, center: Vector3, size: Vector3, material: Material) -> void:

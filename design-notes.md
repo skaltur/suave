@@ -24,14 +24,24 @@ PROTOTYPE FEEDBACK
 * Mouse-wheel zoom should move the camera focus toward the player as it zooms in.
 * While carrying vibecodes, the player should drop about two for every three hits taken, instead of dropping one on every hit.
 * Make the beach a long arena with enough space for the player, NPCs, vibecodes, and garbage.
-* Weapon selection: key 1 selects melee, key 2 selects the first ranged weapon, and key 3 selects the second ranged weapon. Define the ranged weapons' behavior before implementation.
+* Weapon selection uses key 1 for the primary slot and key 2 for the secondary slot. Each slot holds one equipped weapon; other pickups go to inventory.
+* The PC has two equipped slots: a preferably melee primary and preferably ranged secondary. Other collected weapons go in inventory. Bare hands are the starter primary.
+* Every weapon should eventually have a normal and special attack. Left click is normal; right click is special. Remind us to design additional weapons after the first two are working.
+* First melee pickup: a beach flipflop. Its normal attack is fast, short-range, and low-damage. Its special deals the same hit damage and applies a 3–5 second wound that increases incoming damage by 10%.
+* First ranged pickup: a small rock. Its normal attack is a fast, short-range aimed projectile. Its special is an aimed throw with a 1-second charge and higher damage.
+* All attacks must be aimed. Start by aiming at the mouse position on the beach.
+* Show the currently selected weapon in the PC's hand.
+* Show current/max HP in each character's HP bar. Animate bar changes smoothly and show brief floating damage/healing numbers at hits.
+* Remind us to add customizable HUD options later.
+* Make the bruise debuff obvious with a bruise icon and live timer above the affected NPC's HP bar.
+* Increase the default on-screen scale and HUD text slightly so gameplay details are easier to see.
 
 
 FUTURE STATUS EFFECTS
 
 ---------------------
 
-* Add a status-effect system for buffs and debuffs later. Remember the first proposed debuff: a sudden attractive woman appears and briefly distracts the player, dazing them for about 2 seconds. Taking a hit while dazed immediately ends the daze.
+* Add a broader status-effect system for buffs and debuffs later. The wound effect is the first implemented debuff. Also remember the earlier proposed daze: a sudden attractive woman distracts the PC for about 2 seconds, and taking a hit ends the daze immediately.
 
 
 PAUSE MENU
