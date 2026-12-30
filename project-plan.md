@@ -20,7 +20,7 @@ The PS1 reference is an art direction, not a requirement to run a PlayStation em
 
 ## First playable prototype
 
-The current small beach prototype includes WASD/arrow movement, mouse-wheel camera zoom that shifts toward the player when zoomed in, a visible cleanup counter, one solid cooler obstacle, three collectibles, one chasing fan, left-click melee, simple arm-and-leg walk/attack motions, placeholder sounds for footsteps, swings, impacts, pickups, and drops, health, and an Esc pause menu with Resume Game. The player starts with 10 HP. Each contact hit removes 1 HP and drops one carried fragment, which can be collected again. The fan takes three melee hits. Compact HP bars appear above the player and fan. Press R to restart after losing.
+The current small beach prototype includes WASD/arrow movement, mouse-wheel camera zoom that shifts toward the player when zoomed in, a visible cleanup counter, one solid cooler obstacle, three collectibles, one chasing fan, left-click melee, simple arm-and-leg walk/attack motions, placeholder sounds for footsteps, swings, impacts, pickups, and drops, health, and an Esc pause menu with Resume Game. The player starts with 10 HP. Each contact hit removes 1 HP. While carrying fragments, two out of every three hits drop one, on an alternating cadence; dropped fragments can be collected again. The fan takes three melee hits. Compact HP bars appear above the player and fan. Press R to restart after losing.
 
 The current scene is still a prototype. Its Web export and pause/resume flow have been manually verified in Brave and Firefox.
 
@@ -37,4 +37,4 @@ The current scene is still a prototype. Its Web export and pause/resume flow hav
 
 ## Next implementation checkpoint
 
-Expand the beach test into the tutorial loop: place 30 collectible fragments, spawn the 50-HP Big Fan once the player reaches 30, and prototype one clear, dodgeable trash-throw attack. Keep the one-time boss trigger active after it fires even if a later hit makes the player drop a fragment. Add the boss's other attack types after this basic loop feels good.
+Expand the beach test into a longer beach tutorial loop with room for NPCs, vibecodes, and garbage. Add 30 collectible fragments, spawn the 50-HP Big Fan once the player reaches 30, and prototype one clear, dodgeable trash-throw attack. Keep the one-time boss trigger active after it fires even if a later hit makes the player drop a fragment. Add selectable weapon slots on keys 1–3: melee, first ranged weapon, and second ranged weapon. Define both ranged weapons before implementing their attacks. Add the boss's other attack types after this basic loop feels good.

@@ -22,6 +22,9 @@ PROTOTYPE FEEDBACK
 * Add light, cartoony placeholder sound effects for footsteps, attacks, and hits; tune or replace them as the gameplay settles.
 * Add sound effects for collecting vibecodes and for vibecodes dropped when the player is hit. Make footsteps clearly audible.
 * Mouse-wheel zoom should move the camera focus toward the player as it zooms in.
+* While carrying vibecodes, the player should drop about two for every three hits taken, instead of dropping one on every hit.
+* Make the beach a long arena with enough space for the player, NPCs, vibecodes, and garbage.
+* Weapon selection: key 1 selects melee, key 2 selects the first ranged weapon, and key 3 selects the second ranged weapon. Define the ranged weapons' behavior before implementation.
 
 
 FUTURE STATUS EFFECTS

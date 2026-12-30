@@ -16,11 +16,13 @@ const CAMERA_ZOOM_MIN := 9.0
 const CAMERA_ZOOM_MAX := 34.0
 const CAMERA_DEFAULT_SIZE := 21.0
 const CAMERA_OFFSET := Vector3(11.0, 15.0, 11.0)
+const VIBECODE_DROPS_PER_HIT := 2.0 / 3.0
 const STARTING_HEALTH := 10
 const MELEE_RANGE := 2.35
 const MELEE_COOLDOWN := 0.38
 
 var collected_count := 0
+var hit_drop_progress := 0.0
 var player_health := STARTING_HEALTH
 var beach_fan_health := BEACH_FAN_HEALTH
 var collectible_serial := 0
@@ -102,15 +104,23 @@ func _on_fan_attack_landed() -> void:
 		return
 	player.call("play_hurt")
 	player_health = maxi(0, player_health - 1)
+	var dropped_piece := false
 	if collected_count > 0:
-		collected_count -= 1
-		player.call("play_drop")
-		var away_from_fan := player.global_position - beach_fan.global_position
-		away_from_fan.y = 0.0
-		if away_from_fan.length_squared() > 0.0:
-			away_from_fan = away_from_fan.normalized() * 1.2
-		_spawn_collectible(player.global_position + away_from_fan)
+		hit_drop_progress += VIBECODE_DROPS_PER_HIT
+		if hit_drop_progress >= 1.0:
+			hit_drop_progress -= 1.0
+			collected_count -= 1
+			player.call("play_drop")
+			var away_from_fan := player.global_position - beach_fan.global_position
+			away_from_fan.y = 0.0
+			if away_from_fan.length_squared() > 0.0:
+				away_from_fan = away_from_fan.normalized() * 1.2
+			_spawn_collectible(player.global_position + away_from_fan)
+			dropped_piece = true
+	if dropped_piece:
 		message_label.text = "Ouch! You dropped a vibecode. Pick it back up!"
+	elif collected_count > 0:
+		message_label.text = "Ouch! You lost 1 HP, but kept your vibecodes."
 	else:
 		message_label.text = "Ouch! You lost 1 HP."
 	_update_counter()
