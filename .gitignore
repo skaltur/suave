@@ -3,6 +3,5 @@
 
 # Exported builds
 export.cfg
-export_presets.cfg
 build/
 dist/
