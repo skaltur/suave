@@ -11,3 +11,19 @@
 
 Which other aspects do I have to set now? Help me, please.
 
+
+PROTOTYPE FEEDBACK
+
+------------------
+
+* Little Fan should be defeated in 2-3 melee hits. The current prototype target is 3 hits.
+* Show a compact HP bar above each character so the player can read health during combat.
+
+
+PAUSE MENU
+
+----------
+
+* Pressing Escape should open a standard game menu with Resume Game, Options, and Exit Game.
+* The current prototype implements pause and resume only. Press Escape to toggle the pause menu or choose Resume Game.
+

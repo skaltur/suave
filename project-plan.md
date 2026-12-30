@@ -20,15 +20,9 @@ The PS1 reference is an art direction, not a requirement to run a PlayStation em
 
 ## First playable prototype
 
-Build a small beach test area with:
+The current small beach prototype includes WASD/arrow movement, mouse-wheel camera zoom, a visible cleanup counter, one solid cooler obstacle, three collectibles, one chasing fan, left-click melee, health, and an Esc pause menu with Resume Game. The player starts with 10 HP. Each contact hit removes 1 HP and drops one carried fragment, which can be collected again. The fan takes three melee hits. Compact HP bars appear above the player and fan. Press R to restart after losing.
 
-1. WASD movement and a fixed isometric camera.
-2. A few collectible pieces and a visible cleanup counter.
-3. One simple enemy or obstacle.
-4. One basic attack and a health display.
-5. A browser export that runs in Chromium and Firefox, plus a desktop run.
-
-This prototype should answer whether the camera, movement, art direction, and browser performance feel right. After that, expand it into the 30-piece tutorial and boss encounter.
+The current scene is still a prototype. Its Web export and pause/resume flow have been manually verified in Brave and Firefox.
 
 ## Decisions to settle before building the full tutorial
 
@@ -43,4 +37,4 @@ This prototype should answer whether the camera, movement, art direction, and br
 
 ## Next implementation checkpoint
 
-Create the Godot project and make the first browser-tested movement prototype. Keep the initial scene small and use placeholder art until the camera and controls feel good. Commit and push after the project opens and runs locally, then again after the first browser export works.
+Expand the beach test into the tutorial loop: place 30 collectible fragments, spawn the 50-HP Big Fan once the player reaches 30, and prototype one clear, dodgeable trash-throw attack. Keep the one-time boss trigger active after it fires even if a later hit makes the player drop a fragment. Add the boss's other attack types after this basic loop feels good.
